@@ -205,7 +205,9 @@ def make_roughcut(note_path: str, out_dir: str | None = None,
     prog = progress or (lambda label, f: None)
     dpath = data_path(note_path)
     if not os.path.isfile(dpath):
-        raise UserError(f"노트와 같은 폴더에 '{os.path.basename(dpath)}' 파일이 있어야 합니다.")
+        raise UserError(f"'{os.path.basename(dpath)}' 파일이 노트와 같은 폴더에 없습니다.\n"
+                        "가편집은 '1. 노트 만들기' 탭에서 영상으로 만든 노트만 쓸 수 있습니다. "
+                        "먼저 1번 탭에서 영상을 넣고 노트를 만든 뒤, 그 노트를 고쳐서 넣으세요.")
     try:
         data = load(dpath)
     except (OSError, ValueError, KeyError, TypeError) as exc:
