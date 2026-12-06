@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+models/
+ffmpeg/
+_ffmpeg_dl/
+*.spec
+.previewnote_cache/
+.pytest_cache/
+_diar_dl/
