@@ -15,8 +15,9 @@ def _ends_sentence(w: Word) -> bool:
 
 
 def build(words: list[Word], langs: list[str], speakers: list[str | None], file_index: int,
-          duration: float, first_id: int) -> list[Paragraph]:
-    """Paragraphs in time order; ids count up from `first_id`."""
+          duration: float, first_id: int, start: float = 0.0) -> list[Paragraph]:
+    """Paragraphs in time order for the span `start`..`duration` s of the file; ids count up
+    from `first_id`."""
     out: list[Paragraph] = []
     next_id = first_id
 
@@ -39,7 +40,7 @@ def build(words: list[Word], langs: list[str], speakers: list[str | None], file_
         next_id += 1
         cur = []
 
-    last_end = 0.0
+    last_end = start
     for i, w in enumerate(words):
         if cur:
             first, prev = words[cur[0]], words[cur[-1]]

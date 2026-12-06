@@ -27,8 +27,9 @@ def child_main(tasks: list[str], opts: dict, q) -> None:
         q.put(("device", rec.device, rec.reason))
         allowed = tuple(opts.get("languages") or transcribe.ALLOWED_LANGS)
         diar_ok = bool(opts.get("speakers"))
-        for i, path in enumerate(tasks):
-            audio = media.read_audio(path, sr=transcribe.SAMPLE_RATE)
+        for i, task in enumerate(tasks):
+            path, spans = (task, []) if isinstance(task, str) else (task[0], task[1])
+            audio = transcribe.keep_only(media.read_audio(path, sr=transcribe.SAMPLE_RATE), spans)
             dev = rec.device
             words = transcribe.recognize(
                 audio, rec, allowed, progress=lambda f, i=i: q.put(("progress", i, "asr", f)))

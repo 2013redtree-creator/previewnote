@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import ranges as ranges_mod
 from .media import is_ntsc
 from .model import NoteData, speaker_label
 from .note import Edit
@@ -105,7 +106,13 @@ def _atoms(data: NoteData) -> tuple[dict[Atom, tuple[float, float]], dict[Atom, 
                 for i, w in enumerate(p.words):
                     order.append((p.id, i))
                     span[(p.id, i)] = (w.start, w.end)
+        rng = data.files[fi].ranges
+
+        def part(at: Atom) -> int:
+            return ranges_mod.index_of(rng, sum(span[at]) / 2)
         for a, b in zip(order, order[1:]):
+            if part(a) != part(b):
+                continue  # the material between two chosen parts was never in the note
             nxt[a], prv[b] = b, a
         for a in order:
             fil[a] = fi

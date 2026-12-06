@@ -9,7 +9,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import media, pipeline, settings as settings_mod
+from . import media, pipeline, ranges as ranges_mod, settings as settings_mod
 
 APP_TITLE = "프리뷰 노트 가편집기"
 LANG_LABELS = [("ko", "한국어"), ("en", "영어"), ("zh", "중국어"), ("ja", "일본어")]
@@ -33,6 +33,8 @@ class App:
         self.cfg = settings_mod.load()
         self.q: queue.Queue = queue.Queue()
         self.busy = False
+        self.paths: list[str] = []          # files in list order
+        self.spans: dict[str, str] = {}     # path -> range text ("" = whole file)
         root.title(APP_TITLE)
         root.geometry("760x620")
         nb = ttk.Notebook(root)
@@ -46,7 +48,7 @@ class App:
     def _note_tab(self, nb: ttk.Notebook) -> None:
         f = ttk.Frame(nb, padding=10)
         nb.add(f, text="1. 노트 만들기")
-        ttk.Label(f, text="원본 영상 파일 (촬영 순서대로 노트에 실립니다)").pack(anchor="w")
+        ttk.Label(f, text="원본 영상 파일 (촬영 순서대로 노트에 실립니다. 두 번 누르면 원하는 구간만 고를 수 있습니다)").pack(anchor="w")
         box = ttk.Frame(f)
         box.pack(fill="both", expand=True, pady=4)
         self.files = tk.Listbox(box, height=8, selectmode="extended")
@@ -54,11 +56,13 @@ class App:
         sb = ttk.Scrollbar(box, command=self.files.yview)
         sb.pack(side="left", fill="y")
         self.files.config(yscrollcommand=sb.set)
+        self.files.bind("<Double-Button-1>", lambda e: self._edit_spans())
         btns = ttk.Frame(f)
         btns.pack(fill="x")
         ttk.Button(btns, text="파일 추가", command=self._add_files).pack(side="left")
         ttk.Button(btns, text="폴더 추가", command=self._add_folder).pack(side="left", padx=4)
         ttk.Button(btns, text="선택 빼기", command=self._remove_files).pack(side="left")
+        ttk.Button(btns, text="구간 지정", command=self._edit_spans).pack(side="left", padx=4)
 
         opt = ttk.LabelFrame(f, text="옵션", padding=6)
         opt.pack(fill="x", pady=8)
@@ -134,14 +138,22 @@ class App:
         log.pack(fill="both", expand=True, pady=4)
         return bar, label, log
 
+    def _row_text(self, p: str) -> str:
+        n = len([x for x in self.spans.get(p, "").splitlines() if x.strip()])
+        return p + (f"   [구간 {n}곳]" if n else "")
+
+    def _refresh_files(self) -> None:
+        self.files.delete(0, "end")
+        for p in self.paths:
+            self.files.insert("end", self._row_text(p))
+
     def _add_paths(self, paths) -> None:
-        have = set(self.files.get(0, "end"))
         for p in paths:
-            if p and p not in have:
-                self.files.insert("end", p)
-                have.add(p)
-        if not self.note_out.get() and self.files.size():
-            self.note_out.set(pipeline.default_note_path(list(self.files.get(0, "end"))))
+            if p and p not in self.paths:
+                self.paths.append(p)
+        self._refresh_files()
+        if not self.note_out.get() and self.paths:
+            self.note_out.set(pipeline.default_note_path(self.paths))
 
     def _add_files(self) -> None:
         exts = " ".join(f"*{e}" for e in sorted(media.VIDEO_EXTS | media.AUDIO_EXTS))
@@ -162,7 +174,50 @@ class App:
 
     def _remove_files(self) -> None:
         for i in reversed(self.files.curselection()):
-            self.files.delete(i)
+            self.spans.pop(self.paths.pop(i), None)
+        self._refresh_files()
+
+    def _edit_spans(self) -> None:
+        sel = self.files.curselection()
+        if len(sel) != 1:
+            messagebox.showinfo(APP_TITLE, "구간을 지정할 파일을 목록에서 하나 고르세요.")
+            return
+        path = self.paths[sel[0]]
+        try:
+            info = media.probe(path)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, f"파일을 읽을 수 없습니다: {exc}")
+            return
+        src = pipeline.source_file(path, info)
+        win = tk.Toplevel(self.root)
+        win.title("구간 지정 - " + os.path.basename(path))
+        win.transient(self.root)
+        start_tc = ranges_mod.label([(0.0, info.duration)], src.fps, src.tc_start, src.tc_drop)
+        ttk.Label(win, padding=8, justify="left", text=(
+            f"이 파일: {start_tc}  (길이 {int(info.duration // 60)}분 {int(info.duration % 60)}초)\n\n"
+            "노트에 넣을 구간을 한 줄에 하나씩 '시작 - 끝' 으로 적으세요. 비우면 파일 전체를 씁니다.\n"
+            "  01:00:10:00 - 01:05:00:00   원본 타임코드 (Premiere 소스 모니터에 보이는 값)\n"
+            "  10:00 - 15:30               영상 처음부터의 시간 (분:초, 시:분:초, 초)")).pack(anchor="w")
+        txt = tk.Text(win, height=8, width=60)
+        txt.pack(fill="both", expand=True, padx=8)
+        txt.insert("1.0", self.spans.get(path, ""))
+
+        def ok() -> None:
+            text = txt.get("1.0", "end").strip()
+            try:
+                got = ranges_mod.parse(text, src.fps, src.tc_start, src.duration)
+            except ranges_mod.RangeError as exc:
+                messagebox.showerror(APP_TITLE, str(exc), parent=win)
+                return
+            self.spans[path] = text if got else ""
+            self._refresh_files()
+            win.destroy()
+
+        row = ttk.Frame(win, padding=8)
+        row.pack(fill="x")
+        ttk.Button(row, text="확인", command=ok).pack(side="right")
+        ttk.Button(row, text="전체 사용", command=lambda: (txt.delete("1.0", "end"), ok())).pack(side="right", padx=4)
+        win.grab_set()
 
     def _pick_note_out(self) -> None:
         p = filedialog.asksaveasfilename(title="노트 저장 위치", defaultextension=".txt",
@@ -210,7 +265,7 @@ class App:
         threading.Thread(target=run, daemon=True).start()
 
     def _run_note(self) -> None:
-        paths = list(self.files.get(0, "end"))
+        paths = list(self.paths)
         if not paths:
             messagebox.showwarning(APP_TITLE, "영상 파일을 하나 이상 넣으세요.")
             return
@@ -220,7 +275,8 @@ class App:
         self.note_log.delete("1.0", "end")
         out = self.note_out.get()
         cfg = self.cfg
-        self._start(lambda prog: pipeline.make_note(paths, out, cfg, prog), "note")
+        spans = {i: self.spans[p] for i, p in enumerate(paths) if self.spans.get(p)}
+        self._start(lambda prog: pipeline.make_note(paths, out, cfg, prog, ranges=spans), "note")
 
     def _run_cut(self) -> None:
         p = self.cut_note.get()

@@ -26,6 +26,7 @@ class SourceFile:
     channels: int = 2
     tc_start: int = 0      # frame count of the file's first frame (source timecode)
     tc_drop: bool = False
+    ranges: list[list[float]] = field(default_factory=list)  # [[start, end], ...] s; [] = whole file
 
 
 @dataclass

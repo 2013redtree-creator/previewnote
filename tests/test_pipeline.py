@@ -121,3 +121,36 @@ def test_no_api_key_warns(tmp_path, monkeypatch):
     res = pipeline.make_note([str(video)], str(tmp_path / "n.txt"), Settings(api_key=""),
                              runner=fake_runner([]))
     assert any("API 키가 없어" in w for w in res.warnings)
+
+
+def test_only_chosen_ranges(tmp_path):
+    video = tmp_path / "C001.mp4"
+    make_video(video)
+    seen = []
+
+    def run(tasks, opts, on_event):
+        seen.extend(tasks)
+        yield 0, WORDS, SEGS
+    note_path = str(tmp_path / "n.txt")
+    pipeline.make_note([str(video)], note_path, Settings(translate=False), runner=run,
+                       ranges={0: "01:00:00:00 - 01:00:03:00\n0:07 - 0:10"})
+    assert seen[0][1] == [[0.0, 3.003], [7.0, 10.0]]  # 90 timecode frames at 29.97
+    text = note.decode(open(note_path, "rb").read())
+    assert "구간 2곳" in text and "[파일 1 구간 2] 01:00:07:00 ~ 01:00:10:00" in text
+    assert "Hello" not in text and "질문입니다" in text
+    data = load(note_path[:-4] + ".data.json")
+    assert all(not (3.0 < p.start < 7.0) for p in data.paragraphs)
+    cut = pipeline.make_roughcut(note_path, str(tmp_path))
+    assert not [w for w in pipeline.note.read(text, data).warnings]
+    root = ET.parse(cut.xml_path).getroot()
+    clips = root.findall("sequence/media/video/track/clipitem")
+    ins = [(int(c.findtext("in")), int(c.findtext("out"))) for c in clips]
+    assert len(ins) == 2 and ins[0][1] < 4 * 30 and ins[1][0] > 6 * 29  # gap 3-7 s never used
+
+
+def test_bad_range_message(tmp_path):
+    video = tmp_path / "D.mp4"
+    make_video(video, 5)
+    with pytest.raises(pipeline.UserError, match="D.mp4 구간"):
+        pipeline.make_note([str(video)], str(tmp_path / "n.txt"), Settings(), runner=fake_runner([]),
+                           ranges={0: "0:04 - 0:02"})

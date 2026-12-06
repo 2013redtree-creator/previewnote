@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Callable, Iterator
 
 from . import cuts, korean, media, note, paragraphs, settings as settings_mod, srt_out
-from . import timecode, xml_out
+from . import ranges as ranges_mod, timecode, xml_out
 from .model import NoteData, SourceFile, Word, data_path, load, save, speaker_label
 from .speakers import assign
 
@@ -54,10 +54,11 @@ def source_file(path: str, info: media.MediaInfo) -> SourceFile:
                       tc_start=tc_start, tc_drop=drop)
 
 
-def _cache_key(path: str, opts: dict) -> str:
+def _cache_key(path: str, opts: dict, spans: list | None = None) -> str:
     st = os.stat(path)
     raw = json.dumps([os.path.abspath(path), st.st_size, int(st.st_mtime),
-                      sorted(opts.get("languages") or []), bool(opts.get("speakers"))])
+                      sorted(opts.get("languages") or []), bool(opts.get("speakers"))]
+                     + ([[list(r) for r in spans]] if spans else []))
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
@@ -69,8 +70,9 @@ def default_note_path(paths: list[str], out_dir: str | None = None) -> str:
 
 def make_note(paths: list[str], note_path: str, cfg: settings_mod.Settings,
               progress: Progress | None = None, runner: Runner | None = None,
-              client=None) -> NoteResult:
-    """Recognise every file and write the note + its data file."""
+              client=None, ranges: dict[int, str] | None = None) -> NoteResult:
+    """Recognise every file and write the note + its data file. `ranges` maps a file's index
+    to the parts of it to use (see ranges.py); files without an entry are used whole."""
     if not paths:
         raise UserError("영상 파일을 하나 이상 넣으세요.")
     prog = progress or (lambda label, f: None)
@@ -83,7 +85,14 @@ def make_note(paths: list[str], note_path: str, cfg: settings_mod.Settings,
             raise UserError(f"파일을 읽을 수 없습니다: {p} ({exc})") from exc
         if info.audio_channels == 0:
             raise UserError(f"소리가 없는 파일입니다: {os.path.basename(p)}")
-        files.append(source_file(p, info))
+        f = source_file(p, info)
+        text = (ranges or {}).get(len(files), "")
+        if text.strip():
+            try:
+                f.ranges = [list(r) for r in ranges_mod.parse(text, f.fps, f.tc_start, f.duration)]
+            except ranges_mod.RangeError as exc:
+                raise UserError(f"{os.path.basename(p)} 구간: {exc}") from exc
+        files.append(f)
     prog("파일 확인", 0.02)
 
     opts = {"languages": list(cfg.languages), "speakers": cfg.speakers}
@@ -92,7 +101,7 @@ def make_note(paths: list[str], note_path: str, cfg: settings_mod.Settings,
     results: dict[int, tuple[list, list]] = {}
     todo: list[int] = []
     for i, f in enumerate(files):
-        cp = os.path.join(cache_dir, _cache_key(f.path, opts) + ".json")
+        cp = os.path.join(cache_dir, _cache_key(f.path, opts, f.ranges) + ".json")
         try:
             with open(cp, encoding="utf-8") as fh:
                 c = json.load(fh)
@@ -100,7 +109,7 @@ def make_note(paths: list[str], note_path: str, cfg: settings_mod.Settings,
         except (OSError, ValueError, KeyError):
             todo.append(i)
 
-    total = sum(files[i].duration for i in todo) or 1.0
+    total = sum(files[i].duration for i in todo) or 1.0  # masked parts still take a little time
     done_before = {i: sum(files[j].duration for j in todo[:k]) for k, i in enumerate(todo)}
 
     def on_event(msg: tuple) -> None:
@@ -121,11 +130,13 @@ def make_note(paths: list[str], note_path: str, cfg: settings_mod.Settings,
     if todo:
         run = runner or _default_runner()
         try:
-            for k, words, segs in run([files[i].path for i in todo], opts, on_event=on_event):
+            tasks = [[files[i].path, files[i].ranges] for i in todo]
+            for k, words, segs in run(tasks, opts, on_event=on_event):
                 i = todo[k]
                 results[i] = (words, segs)
                 os.makedirs(cache_dir, exist_ok=True)
-                with open(os.path.join(cache_dir, _cache_key(files[i].path, opts) + ".json"),
+                with open(os.path.join(cache_dir, _cache_key(files[i].path, opts, files[i].ranges)
+                                       + ".json"),
                           "w", encoding="utf-8") as fh:
                     json.dump({"words": words, "segments": segs}, fh, ensure_ascii=False)
         except Exception as exc:  # noqa: BLE001
@@ -144,9 +155,12 @@ def make_note(paths: list[str], note_path: str, cfg: settings_mod.Settings,
             for j, k in enumerate(keys):
                 keys[j] = k or last
                 last = keys[j]
-        ps = paragraphs.build(ws, langs, keys, i, f.duration, next_id)
-        next_id += len(ps)
-        paras += ps
+        for a, b in (f.ranges or [[0.0, f.duration]]):
+            sel = [j for j, w in enumerate(ws) if a <= (w.start + w.end) / 2 <= b]
+            ps = paragraphs.build([ws[j] for j in sel], [langs[j] for j in sel],
+                                  [keys[j] for j in sel], i, b, next_id, start=a)
+            next_id += len(ps)
+            paras += ps
         if not ws:
             warnings.append(f"{os.path.basename(f.path)}: 알아들은 말이 없습니다")
     data = NoteData(files=files, paragraphs=paras,

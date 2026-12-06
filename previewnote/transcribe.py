@@ -89,6 +89,18 @@ def pick_language(probs: list[tuple[str, float]], allowed: tuple[str, ...], prev
     return lang
 
 
+def keep_only(audio: np.ndarray, spans, sr: int = SAMPLE_RATE) -> np.ndarray:
+    """Silence everything outside `spans` ([[start, end], ...] s; empty = keep all), so only
+    the chosen parts of a file are recognised and diarized while times stay file times."""
+    if not spans:
+        return audio
+    out = np.zeros_like(audio)
+    for a, b in spans:
+        i, j = max(0, int(a * sr)), min(len(audio), int(np.ceil(b * sr)))
+        out[i:j] = audio[i:j]
+    return out
+
+
 DETECT_SHARE = 0.15   # part of the progress bar spent on language detection
 
 

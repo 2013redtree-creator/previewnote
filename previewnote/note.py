@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import align as align_mod
+from . import ranges as ranges_mod
 from . import timecode
 from .model import MAIN_LANG, NoteData, Paragraph, Word, speaker_label
 
@@ -35,7 +36,7 @@ NEWLINE = "\r\n"
 
 _TAG = re.compile(r"^\s*\[#(\d+)\b[^\]]*\](.*)$")
 _NAME = re.compile(r"^\s*파일\s*(\d+)\s*화자\s*(\d+)\s*=\s*(.*)$")
-_FILE_HDR = re.compile(r"^\s*=+.*\[파일")
+_FILE_HDR = re.compile(r"^\s*(?:={3,}|-{3,}).*\[파일")
 _PREFIX = re.compile(r"^\s*(발음|번역|메모)\s*[:：]\s*(.*)$")
 
 USAGE = [
@@ -72,9 +73,17 @@ def render(data: NoteData, data_name: str, names: dict[str, str] | None = None,
     for fi, f in enumerate(data.files):
         name = f.path.replace("\\", "/").rsplit("/", 1)[-1]
         tc = timecode.format(f.tc_start, timecode.timebase(f.fps), f.tc_drop)
+        part = f" | 구간 {len(f.ranges)}곳" if f.ranges else ""
         lines += ["", f"==================== [파일 {fi + 1}] {name} | 길이 {_dur(f.duration)} "
-                      f"| 시작 TC {tc} ===================="]
+                      f"| 시작 TC {tc}{part} ===================="]
+        cur_range = None
         for p in (p for p in data.paragraphs if p.file == fi):
+            r = ranges_mod.index_of(f.ranges, (p.start + p.end) / 2)
+            if f.ranges and r != cur_range and r >= 0:
+                cur_range = r
+                a, b = f.ranges[r]
+                lines += ["", f"---------- [파일 {fi + 1} 구간 {r + 1}] "
+                              f"{ranges_mod.label([(a, b)], f.fps, f.tc_start, f.tc_drop)} ----------"]
             lines.append("")
             tc = para_tc(data, p)
             if p.silence:
