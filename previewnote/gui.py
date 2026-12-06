@@ -10,9 +10,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import media, pipeline, ranges as ranges_mod, settings as settings_mod
+from .model import LANGUAGES
 
 APP_TITLE = "프리뷰 노트 가편집기"
-LANG_LABELS = [("ko", "한국어"), ("en", "영어"), ("zh", "중국어"), ("ja", "일본어")]
 
 
 def open_path(path: str) -> None:
@@ -36,7 +36,7 @@ class App:
         self.paths: list[str] = []          # files in list order
         self.spans: dict[str, str] = {}     # path -> range text ("" = whole file)
         root.title(APP_TITLE)
-        root.geometry("760x620")
+        root.geometry("780x720")
         nb = ttk.Notebook(root)
         nb.pack(fill="both", expand=True, padx=8, pady=8)
         self._note_tab(nb)
@@ -66,14 +66,15 @@ class App:
 
         opt = ttk.LabelFrame(f, text="옵션", padding=6)
         opt.pack(fill="x", pady=8)
-        row = ttk.Frame(opt)
-        row.pack(fill="x")
-        ttk.Label(row, text="인식할 언어:").pack(side="left")
+        ttk.Label(opt, text="인식할 언어 (영상에 실제로 나오는 언어만 고르세요. 많이 고를수록 잘못 알아들을 수 있습니다):"
+                  ).pack(anchor="w")
+        grid = ttk.Frame(opt)
+        grid.pack(fill="x")
         self.lang_vars = {}
-        for code, label in LANG_LABELS:
+        for n, (code, label) in enumerate(LANGUAGES):
             v = tk.BooleanVar(value=code in self.cfg.languages)
             self.lang_vars[code] = v
-            ttk.Checkbutton(row, text=label, variable=v).pack(side="left", padx=4)
+            ttk.Checkbutton(grid, text=label, variable=v).grid(row=n // 5, column=n % 5, sticky="w", padx=4)
         self.spk_var = tk.BooleanVar(value=self.cfg.speakers)
         ttk.Checkbutton(opt, text="화자 구분 (목소리로 화자1, 화자2…)", variable=self.spk_var).pack(anchor="w")
         self.tr_var = tk.BooleanVar(value=self.cfg.translate)

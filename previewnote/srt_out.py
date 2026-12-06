@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from .cuts import BlockSpan, Plan, TimedWord
 
-MAX_CHARS = {"ko": 20, "zh": 16, "ja": 18, "en": 42}
+MAX_CHARS = {"ko": 20, "zh": 16, "yue": 16, "ja": 18, "en": 42}
 DEFAULT_CHARS = 32
 MAX_DUR = 4.0
 PAUSE = 0.5

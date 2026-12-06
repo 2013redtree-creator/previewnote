@@ -7,6 +7,15 @@ from dataclasses import asdict, dataclass, field
 
 DATA_VERSION = 1
 MAIN_LANG = "ko"
+# Languages the user can choose (Whisper codes, Korean names), main ones first.
+LANGUAGES = [
+    ("ko", "한국어"), ("en", "영어"), ("zh", "중국어"), ("ja", "일본어"), ("yue", "광둥어"),
+    ("vi", "베트남어"), ("th", "태국어"), ("id", "인도네시아어"), ("ms", "말레이어"),
+    ("tl", "필리핀어(타갈로그)"), ("mn", "몽골어"), ("ru", "러시아어"), ("es", "스페인어"),
+    ("fr", "프랑스어"), ("de", "독일어"), ("pt", "포르투갈어"), ("it", "이탈리아어"),
+    ("ar", "아랍어"), ("hi", "힌디어"), ("tr", "튀르키예어"),
+]
+LANG_NAMES = dict(LANGUAGES)
 
 
 @dataclass
