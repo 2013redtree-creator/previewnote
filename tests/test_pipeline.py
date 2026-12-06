@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -154,3 +155,14 @@ def test_bad_range_message(tmp_path):
     with pytest.raises(pipeline.UserError, match="D.mp4 구간"):
         pipeline.make_note([str(video)], str(tmp_path / "n.txt"), Settings(), runner=fake_runner([]),
                            ranges={0: "0:04 - 0:02"})
+
+
+def test_data_file_renamed_without_data_suffix(tmp_path):
+    video = tmp_path / "E.mp4"
+    make_video(video, 10)
+    note_path = str(tmp_path / "프리뷰노트_E.txt")
+    pipeline.make_note([str(video)], note_path, Settings(translate=False), runner=fake_runner([]))
+    os.rename(note_path, tmp_path / "프리뷰노트_영상으로.txt")
+    os.rename(note_path[:-4] + ".data.json", tmp_path / "프리뷰노트_영상으로.json")
+    cut = pipeline.make_roughcut(str(tmp_path / "프리뷰노트_영상으로.txt"))
+    assert os.path.isfile(cut.xml_path)

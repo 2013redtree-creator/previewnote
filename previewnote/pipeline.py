@@ -204,6 +204,9 @@ def make_roughcut(note_path: str, out_dir: str | None = None,
                   progress: Progress | None = None) -> CutResult:
     prog = progress or (lambda label, f: None)
     dpath = data_path(note_path)
+    alt = os.path.splitext(note_path)[0] + ".json"  # renamed by hand without ".data"
+    if not os.path.isfile(dpath) and os.path.isfile(alt):
+        dpath = alt
     if not os.path.isfile(dpath):
         raise UserError(f"'{os.path.basename(dpath)}' 파일이 노트와 같은 폴더에 없습니다.\n"
                         "가편집은 '1. 노트 만들기' 탭에서 영상으로 만든 노트만 쓸 수 있습니다. "
